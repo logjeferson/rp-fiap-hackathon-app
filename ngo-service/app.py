@@ -7,7 +7,9 @@ from flask import Flask, request, jsonify
 from dotenv import load_dotenv
 import logging
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s')
 log = logging.getLogger(__name__)
 
 load_dotenv()
@@ -26,16 +28,19 @@ except Exception as e:
     log.critical(f"Erro ao conectar ao PostgreSQL: {e}")
     sys.exit(1)
 
+
 @app.route('/health')
 def health():
     return jsonify({"status": "ok", "service": "ngo-service"})
 
+
 @app.route('/ngos', methods=['POST'])
 def create_ngo():
     data = request.get_json()
-    if not data or not all(k in data for k in ('name', 'email', 'cause', 'city')):
+    if not data or not all(k in data for k in (
+            'name', 'email', 'cause', 'city')):
         return jsonify({"error": "Campos obrigatórios ausentes"}), 400
-    
+
     conn = pool.getconn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -56,6 +61,7 @@ def create_ngo():
     finally:
         pool.putconn(conn)
 
+
 @app.route('/ngos', methods=['GET'])
 def get_ngos():
     conn = pool.getconn()
@@ -68,6 +74,7 @@ def get_ngos():
         return jsonify({"error": "Erro interno"}), 500
     finally:
         pool.putconn(conn)
+
 
 if __name__ == '__main__':
     port = int(os.getenv("PORT", 8081))
