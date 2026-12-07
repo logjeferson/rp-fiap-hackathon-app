@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: "donation-secret"
-  namespace: "hackathon"
+  namespace: "#{namespace}#"
 type: Opaque
 stringData:
   DATABASE_URL: "postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#/donation_db?sslmode=require"
@@ -12,7 +12,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: "donation-service"
-  namespace: "hackathon"
+  namespace: "#{namespace}#"
 spec:
   type: ClusterIP
   selector:

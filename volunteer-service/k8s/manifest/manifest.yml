@@ -1,18 +1,8 @@
 apiVersion: v1
-kind: Secret
-metadata:
-  name: "volunteer-secret"
-  namespace: "hackathon"
-type: Opaque
-stringData:
-  DATABASE_URL: "postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#/volunteer_db?sslmode=require"
-
----
-apiVersion: v1
 kind: Service
 metadata:
   name: "volunteer-service"
-  namespace: "hackathon"
+  namespace: "#{namespace}#"
 spec:
   type: ClusterIP
   selector:

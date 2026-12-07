@@ -1,0 +1,220 @@
+name: FIAP - HACKATHON - APP - VOLUNTEER SERVICE
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'volunteer-service/**'
+  workflow_dispatch:
+
+env:
+  SERVICE_NAME: 'volunteer-service'
+  ECR_REPOSITORY_NAME: 'ecr-volunteer-service-01'
+  EKS_NAMESPACE: 'hackathon'
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  sca:
+    name: SCA - TRIVY - FILE SYSTEM SCAN
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Trivy - Vulnerability Scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '${{ github.workspace }}/${{ env.SERVICE_NAME }}'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL'
+          scanners: 'vuln'
+          trivyignores: '${{ github.workspace }}/${{ env.SERVICE_NAME }}/.trivyignore'
+
+  sast:
+    name: SAST - SONARCLOUD - CODE ANALYSIS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: SonarCloud - Scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: ${{ env.SERVICE_NAME }}
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectName=${{ github.event.repository.name }}/${{ env.SERVICE_NAME }}
+            -Dsonar.projectKey=${{ github.event.repository.name }}_${{ env.SERVICE_NAME }}
+            -Dsonar.python.version=${{ env.PYTHON_VERSION }}
+            -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/build/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/*.spec.js,**/*.d.ts,**/*.json,**/*.yml,**/*.yaml,**/*.md
+
+  build-and-test:
+    name: BUILD, LINT AND UNIT TESTS - SERVICE - volunteer
+    needs: [sca, sast]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Python - Setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Python - Install Dependencies
+        working-directory: ${{ env.SERVICE_NAME }}
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install flake8 pytest
+
+      - name: Flake8 - Linter
+        working-directory: ${{ env.SERVICE_NAME }}
+        run: |
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 . --count --max-line-length=120 --statistics
+
+      - name: Python - Run - Unit Tests
+        working-directory: ${{ env.SERVICE_NAME }}
+        run: pytest
+
+  docker-build:
+    name: DOCKER BUILD - SERVICE - volunteer
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: AWS Credentials - Configure
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: ECR - Connect
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: ECR - Build and Push Image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: 'v1.0.${{ github.sha }}'
+        run: |
+          cd ${{ env.SERVICE_NAME }}
+
+          echo "##[section]Building the Docker Image..."
+          docker build -t $ECR_REGISTRY/${{ env.ECR_REPOSITORY_NAME }}:$IMAGE_TAG -t $ECR_REGISTRY/${{ env.ECR_REPOSITORY_NAME }}:latest .
+
+          echo "##[section]Pushing Image to ECR..."
+          docker push -a $ECR_REGISTRY/${{ env.ECR_REPOSITORY_NAME }}
+
+      - name: Trivy - Container Scan
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: 'v1.0.${{ github.sha }}'
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: '${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY_NAME }}:${{ env.IMAGE_TAG }}'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL'
+          scanners: 'vuln'
+          trivyignores: '${{ github.workspace }}/${{ env.SERVICE_NAME }}/.trivyignore'
+
+  deploy:
+    name: DEPLOY - SERVICE - volunteer
+    needs: docker-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      EKS_CLUSTER_NAME: 'eks-cluster-01'
+      AWS_RDS_NAME: 'rds-volunteer-db-01'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: AWS Credentials - Configure
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: EKS Cluster - Setup
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: EKS Cluster - Connect
+        run: |
+          echo "============= EKS Cluster - Connect =============="
+          echo "Date/Time: $(date '+%Y-%m-%d %H:%M:%S')"
+          echo "--------------------------------------------------"
+
+          echo "##[section]Connecting to the EKS Cluster..."
+          aws eks update-kubeconfig --region ${{ vars.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+
+      - name: ECR - Connect
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: EKS Cluster - Create Dependencies
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: 'v1.0.${{ github.sha }}'
+        run: |
+          echo "======= EKS Cluster - Create Dependencies ========"
+          echo "Date/Time: $(date '+%Y-%m-%d %H:%M:%S')"
+          echo "--------------------------------------------------"
+
+          echo "##[section]Getting RDS Endpoint..."
+          RDS_ENDPOINT=$(aws rds describe-db-instances \
+            --db-instance-identifier ${{ env.AWS_RDS_NAME }} \
+            --query "DBInstances[0].Endpoint.Address" \
+            --output text)
+          echo "##[section]Endpoint found: $RDS_ENDPOINT"
+
+          echo "##[section]Applying Manifests..."
+          cd ${{ env.SERVICE_NAME }}
+          sed -i "s|#{namespace}#|${{ env.EKS_NAMESPACE }}|g" k8s/manifests/manifests.yml
+          sed -i "s|postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#|postgres://${{ secrets.DB_USER }}:${{ secrets.DB_PASS }}@$RDS_ENDPOINT|g" k8s/manifests/manifests.yml
+          kubectl apply -f k8s/manifests/manifests.yml
+
+      - name: GitOps - Tag Update
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: 'v1.0.${{ github.sha }}'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+
+          cd ${{ env.SERVICE_NAME }}
+          sed -i "s|#{namespace}#|${{ env.EKS_NAMESPACE }}|g" k8s/deployment/deployment.yml
+          sed -i "s|image: .*/${{ env.ECR_REPOSITORY_NAME }}:.*|image: $ECR_REGISTRY/${{ env.ECR_REPOSITORY_NAME }}:$IMAGE_TAG|g" k8s/deployment/deployment.yml
+
+          git add k8s/deployment/deployment.yml
+          git commit -m "chore(gitops): atualiza imagem do ${{ env.SERVICE_NAME }} para a tag $IMAGE_TAG [skip ci]" || true
+
+          for i in {1..5}; do
+            git pull --rebase origin main && \
+            git push origin main && \
+            break || \
+            echo "Conflito de concorrência. Tentando novamente em 5 segundos..." && \
+            sleep 5
+            git rebase --abort || true
+            git pull origin main --strategy-option theirs || true
+          done
