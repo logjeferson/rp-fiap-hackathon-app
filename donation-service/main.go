@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/sqs"
+	_ "github.com/jackc/pgx/v4/stdlib"
 	"github.com/joho/godotenv"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
@@ -20,6 +21,11 @@ import (
 )
 
 func initTracer(ctx context.Context) func(context.Context) error {
+	if os.Getenv("OTEL_SDK_DISABLED") == "true" {
+		log.Println("OpenTelemetry desabilitado via OTEL_SDK_DISABLED.")
+		return func(context.Context) error { return nil }
+	}
+
 	// Lê automaticamente OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME e OTEL_EXPORTER_OTLP_INSECURE
 	exporter, err := otlptracegrpc.New(ctx)
 	if err != nil {
@@ -54,7 +60,17 @@ type App struct {
 }
 
 func main() {
-	_ = godotenv.Load()
+	if err := godotenv.Load(); err != nil {
+		log.Println("Arquivo .env não encontrado, utilizando variáveis de ambiente do sistema.")
+	}
+
+	ctx := context.Background()
+	shutdown := initTracer(ctx)
+	defer func() {
+		if err := shutdown(ctx); err != nil {
+			log.Printf("Erro ao encerrar tracer OTel: %v", err)
+		}
+	}()
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -76,7 +92,10 @@ func main() {
 	queueURL := os.Getenv("AWS_SQS_URL")
 	region := os.Getenv("AWS_REGION")
 	if queueURL != "" && region != "" {
-		sess, _ := session.NewSession(&aws.Config{Region: aws.String(region)})
+		sess, err := session.NewSession(&aws.Config{Region: aws.String(region)})
+		if err != nil {
+			log.Fatalf("Erro ao criar sessão AWS: %v", err)
+		}
 		sqsSvc = sqs.New(sess)
 		log.Println("Integração com AWS SQS ativada.")
 	}
@@ -87,14 +106,22 @@ func main() {
 	mux.HandleFunc("/health", app.HealthHandler)
 	mux.HandleFunc("/donations", app.DonationHandler)
 
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
 	log.Printf("donation-service rodando na porta %s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	log.Fatal(server.ListenAndServe())
 }
 
 func (a *App) HealthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"ok","service":"donation-service"}`))
+	if _, err := w.Write([]byte(`{"status":"ok","service":"donation-service"}`)); err != nil {
+		log.Printf("Erro ao escrever resposta de health: %v", err)
+	}
 }
 
 func (a *App) DonationHandler(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +151,9 @@ func (a *App) DonationHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(d)
+		if err := json.NewEncoder(w).Encode(d); err != nil {
+			log.Printf("Erro ao serializar doação: %v", err)
+		}
 		return
 	}
 
@@ -134,16 +163,31 @@ func (a *App) DonationHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"Erro interno"}`, http.StatusInternalServerError)
 			return
 		}
-		defer rows.Close()
+		defer func() {
+			if err := rows.Close(); err != nil {
+				log.Printf("Erro ao fechar cursor de doações: %v", err)
+			}
+		}()
 
 		donations := []Donation{}
 		for rows.Next() {
 			var d Donation
-			rows.Scan(&d.ID, &d.NgoID, &d.Amount, &d.DonorName, &d.Status, &d.CreatedAt)
+			if err := rows.Scan(&d.ID, &d.NgoID, &d.Amount, &d.DonorName, &d.Status, &d.CreatedAt); err != nil {
+				log.Printf("Erro ao ler linha do banco: %v", err)
+				continue
+			}
 			donations = append(donations, d)
 		}
 
-		json.NewEncoder(w).Encode(donations)
+		if err := rows.Err(); err != nil {
+			log.Printf("Erro durante iteração das doações: %v", err)
+			http.Error(w, `{"error":"Erro interno"}`, http.StatusInternalServerError)
+			return
+		}
+
+		if err := json.NewEncoder(w).Encode(donations); err != nil {
+			log.Printf("Erro ao serializar lista de doações: %v", err)
+		}
 		return
 	}
 
@@ -151,8 +195,13 @@ func (a *App) DonationHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) sendNotificationEvent(d Donation) {
-	body, _ := json.Marshal(d)
-	_, err := a.SqsSvc.SendMessage(&sqs.SendMessageInput{
+	body, err := json.Marshal(d)
+	if err != nil {
+		log.Printf("Falha ao serializar evento SQS: %v", err)
+		return
+	}
+
+	_, err = a.SqsSvc.SendMessage(&sqs.SendMessageInput{
 		MessageBody: aws.String(string(body)),
 		QueueUrl:    aws.String(a.SqsQueueURL),
 	})

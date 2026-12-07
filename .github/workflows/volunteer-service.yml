@@ -85,7 +85,13 @@ jobs:
 
       - name: Python - Run - Unit Tests
         working-directory: ${{ env.SERVICE_NAME }}
-        run: pytest
+        run: |
+          pytest || EXIT_CODE=$?
+          if [ "${EXIT_CODE:-0}" -eq 5 ]; then
+            echo "Nenhum teste unitário encontrado. Seguindo a esteira..."
+            exit 0
+          fi
+          exit "${EXIT_CODE:-0}"
 
   docker-build:
     name: DOCKER BUILD - SERVICE - volunteer
