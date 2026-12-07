@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "ngo-deployment"
+  namespace: "hackathon"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: "ngo-service"
+  template:
+    metadata:
+      labels:
+        app: "ngo-service"
+    spec:
+      initContainers:
+      - name: ngo-db-migration
+        image: postgres:15-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "Iniciando criacao da tabela no banco ngo_db..."
+          psql $DATABASE_URL <<'EOF'
+          CREATE TABLE IF NOT EXISTS ngo_rules (
+              id SERIAL PRIMARY KEY,
+
+              -- 'flag_name' é a chave de negócio única. 
+              -- Cada flag pode ter no máximo UMA regra de segmentação.
+              flag_name VARCHAR(100) UNIQUE NOT NULL,
+              
+              -- Se a regra de segmentação em si está ativa ou não
+              is_enabled BOOLEAN NOT NULL DEFAULT true,
+              
+              -- Armazena a lógica da regra como um JSON.
+              -- Ex: {"type": "PERCENTAGE", "value": 50}
+              -- Ex: {"type": "USER_LIST", "values": ["u1", "u2"]}
+              rules JSONB NOT NULL,
+              
+              created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );
+
+          -- Trigger para atualizar 'updated_at' automaticamente (igual ao do flag-service)
+          CREATE OR REPLACE FUNCTION trigger_set_timestamp()
+          RETURNS TRIGGER AS $$
+          BEGIN
+            NEW.updated_at = NOW();
+            RETURN NEW;
+          END;
+          $$ LANGUAGE plpgsql;
+
+          DROP TRIGGER IF EXISTS set_timestamp ON ngo_rules;
+
+          CREATE TRIGGER set_timestamp
+          BEFORE UPDATE ON ngo_rules
+          FOR EACH ROW
+          EXECUTE PROCEDURE trigger_set_timestamp();
+          EOF
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: ngo-secret
+              key: DATABASE_URL
+      containers:
+        - name: ngo-container
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-ngo-service-01:v1.0.ee11ade8a4d732fe4bca1d6c333dc94d3c21ca2d
+          ports:
+            - containerPort: 8081
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 60
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            successThreshold: 1
+            failureThreshold: 3
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: ngo-secret
+                  key: DATABASE_URL
+            - name: OTEL_SERVICE_NAME
+              value: "ngo-service"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-collector-opentelemetry-collector.monitoring.svc.cluster.local:4317"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "grpc"
+            - name: OTEL_TRACES_EXPORTER
+              value: "otlp"
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"

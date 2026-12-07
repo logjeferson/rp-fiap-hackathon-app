@@ -1,0 +1,109 @@
+networks:
+  solidary-network:
+    driver: bridge
+
+services:
+  ngo-db:
+    image: postgres:15-alpine
+    container_name: ngo-db
+    environment:
+      POSTGRES_USER: pgadmin
+      POSTGRES_PASSWORD: asd123QWE
+      POSTGRES_DB: ngo_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./ngo-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgadmin -d ngo_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - solidary-network
+
+  ngo-service:
+    build:
+      context: ./ngo-service
+      dockerfile: Dockerfile
+    container_name: ngo-app
+    environment:
+      PORT: "8081"
+      DATABASE_URL: "postgres://pgadmin:asd123QWE@ngo-db:5432/ngo_db"
+    ports:
+      - "8081:8081"
+    depends_on:
+      ngo-db:
+        condition: service_healthy
+    networks:
+      - solidary-network
+
+  donation-db:
+    image: postgres:15-alpine
+    container_name: donation-db
+    environment:
+      POSTGRES_USER: pgadmin
+      POSTGRES_PASSWORD: asd123QWE
+      POSTGRES_DB: donation_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./donation-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgadmin -d donation_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - solidary-network
+
+  donation-cache:
+    image: redis:7-alpine
+    container_name: donation-cache
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - solidary-network
+
+  donation-service:
+    build:
+      context: ./donation-service
+      dockerfile: Dockerfile
+    container_name: donation-app
+    environment:
+      PORT: "8082"
+      DATABASE_URL: "postgres://pgadmin:asd123QWE@donation-db:5432/donation_db?sslmode=disable"
+      AWS_REGION: "${AWS_REGION}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+      AWS_SQS_URL: "${AWS_SQS_URL}"
+    ports:
+      - "8082:8082"
+    depends_on:
+      donation-db:
+        condition: service_healthy
+      donation-cache:
+        condition: service_healthy
+    networks:
+      - solidary-network
+
+  volunteer-service:
+    build:
+      context: ./volunteer-service
+      dockerfile: Dockerfile
+    container_name: volunteer-app
+    environment:
+      PORT: "8083"
+      AWS_REGION: "${AWS_REGION}"
+      AWS_DYNAMODB_TABLE: "${AWS_DYNAMODB_TABLE}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+    ports:
+      - "8083:8083"
+    networks:
+      - solidary-network

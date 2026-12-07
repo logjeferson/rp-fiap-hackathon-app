@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "donation-deployment"
+  namespace: "hackathon"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: "donation-service"
+  template:
+    metadata:
+      labels:
+        app: "donation-service"
+      annotations:
+        instrumentation.opentelemetry.io/inject-go: "true"
+    spec:
+      initContainers:
+      - name: donation-db-migration
+        image: postgres:15-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "Iniciando criacao das tabelas no banco donation_db..."
+          psql $DATABASE_URL <<'EOF'
+          CREATE TABLE IF NOT EXISTS api_keys (
+              id SERIAL PRIMARY KEY,
+              name VARCHAR(100) NOT NULL,
+              key_hash VARCHAR(64) NOT NULL UNIQUE, 
+              is_active BOOLEAN DEFAULT true,
+              created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );
+          EOF
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: donation-secret
+              key: DATABASE_URL
+      containers:
+        - name: donation-container
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-donation-service-01:v1.0.ee11ade8a4d732fe4bca1d6c333dc94d3c21ca2d
+          ports:
+            - containerPort: 8082
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 15
+            periodSeconds: 60
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            successThreshold: 1
+            failureThreshold: 3
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: donation-secret
+                  key: DATABASE_URL
+            - name: OTEL_SERVICE_NAME
+              value: "donation-service"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-collector-opentelemetry-collector.monitoring.svc.cluster.local:4317"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "grpc"
+            - name: OTEL_TRACES_EXPORTER
+              value: "otlp"
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
