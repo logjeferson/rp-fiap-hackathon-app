@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine3.22 AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 RUN apk update && apk add --no-cache ca-certificates git
 COPY go.mod go.sum ./
