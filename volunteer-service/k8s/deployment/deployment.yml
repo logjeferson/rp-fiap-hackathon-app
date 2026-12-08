@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: "volunteer-deployment"
-  namespace: "#{namespace}#"
+  namespace: "hackathon"
 spec:
   replicas: 1
   selector:
@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: volunteer-container
-          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-volunteer-service-01:v1.0.ee11ade8a4d732fe4bca1d6c333dc94d3c21ca2d
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-volunteer-service-01:v1.0.022fa61dc7583defc62f2b1c21ec25ed27a8088f
           ports:
             - containerPort: 8083
           resources:
