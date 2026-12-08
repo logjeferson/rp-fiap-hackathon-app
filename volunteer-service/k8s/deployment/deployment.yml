@@ -42,6 +42,16 @@ spec:
             successThreshold: 1
             failureThreshold: 3
           env:
+            - name: AWS_REGION
+              valueFrom:
+                configMapKeyRef:
+                  name: volunteer-config
+                  key: AWS_REGION
+            - name: AWS_DYNAMODB_TABLE
+              valueFrom:
+                configMapKeyRef:
+                  name: volunteer-config
+                  key: AWS_DYNAMODB_TABLE
             - name: OTEL_SERVICE_NAME
               value: "volunteer-service"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT

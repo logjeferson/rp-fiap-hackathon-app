@@ -1,11 +1,21 @@
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: donation-config
+  namespace: "#{namespace}#"
+data:
+  AWS_REGION: "#{location}#"
+
+---
+apiVersion: v1
 kind: Secret
 metadata:
   name: "donation-secret"
   namespace: "#{namespace}#"
 type: Opaque
 stringData:
-  DATABASE_URL: "postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#/donation_db?sslmode=require"
+  AWS_SQS_URL: "#{aws_sqs_url}#"
+  AWS_RDS_URL: "postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#/donation_db?sslmode=require"
 
 ---
 apiVersion: v1
