@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: volunteer-container
-          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-volunteer-service-01:v1.0.022fa61dc7583defc62f2b1c21ec25ed27a8088f
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-volunteer-service-01:v1.0.b73956cba20be9d12b1bd51b6b847b2a4e2762a1
           ports:
             - containerPort: 8083
           resources:
