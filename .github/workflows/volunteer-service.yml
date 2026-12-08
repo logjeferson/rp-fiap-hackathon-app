@@ -185,13 +185,6 @@ jobs:
           echo "Date/Time: $(date '+%Y-%m-%d %H:%M:%S')"
           echo "--------------------------------------------------"
 
-          echo "##[section]Getting RDS Endpoint..."
-          RDS_ENDPOINT=$(aws rds describe-db-instances \
-            --db-instance-identifier ${{ env.AWS_RDS_NAME }} \
-            --query "DBInstances[0].Endpoint.Address" \
-            --output text)
-          echo "##[section]Endpoint found: $RDS_ENDPOINT"
-
           echo "##[section]Applying Manifest..."
           cd ${{ env.SERVICE_NAME }}
           sed -i "s|#{namespace}#|${{ env.EKS_NAMESPACE }}|g" k8s/manifest/manifest.yml
