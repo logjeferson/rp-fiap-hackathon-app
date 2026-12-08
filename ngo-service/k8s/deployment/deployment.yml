@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: "ngo-deployment"
-  namespace: "#{namespace}#"
+  namespace: "hackathon"
 spec:
   replicas: 1
   selector:
@@ -49,9 +49,9 @@ spec:
       containers:
         - name: ngo-container
 <<<<<<< HEAD
-          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-ngo-service-01:v1.0.c77b676e2e14f72d4ce0b4c0a6f402c2c662f502
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-ngo-service-01:v1.0.b73956cba20be9d12b1bd51b6b847b2a4e2762a1
 =======
-          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-ngo-service-01:v1.0.236c65b11e152a30f0ae78e4d4a21b48567efdeb
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-ngo-service-01:v1.0.b73956cba20be9d12b1bd51b6b847b2a4e2762a1
 >>>>>>> 4a3ebd7c5f94a52bea4029671fde3c4b4c5e4171
           ports:
             - containerPort: 8081
