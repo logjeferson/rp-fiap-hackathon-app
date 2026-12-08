@@ -192,11 +192,11 @@ jobs:
             --output text)
           echo "##[section]Endpoint found: $RDS_ENDPOINT"
 
-          echo "##[section]Applying Manifests..."
+          echo "##[section]Applying Manifest..."
           cd ${{ env.SERVICE_NAME }}
-          sed -i "s|#{namespace}#|${{ env.EKS_NAMESPACE }}|g" k8s/manifests/manifests.yml
-          sed -i "s|postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#|postgres://${{ secrets.DB_USER }}:${{ secrets.DB_PASS }}@$RDS_ENDPOINT|g" k8s/manifests/manifests.yml
-          kubectl apply -f k8s/manifests/manifests.yml
+          sed -i "s|#{namespace}#|${{ env.EKS_NAMESPACE }}|g" k8s/manifest/manifest.yml
+          sed -i "s|postgres://#{db_user}#:#{db_pass}#@#{rds_endpoint}#|postgres://${{ secrets.DB_USER }}:${{ secrets.DB_PASS }}@$RDS_ENDPOINT|g" k8s/manifest/manifest.yml
+          kubectl apply -f k8s/manifest/manifest.yml
 
       - name: GitOps - Tag Update
         env:
