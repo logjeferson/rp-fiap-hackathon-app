@@ -146,7 +146,6 @@ jobs:
       contents: write
     env:
       EKS_CLUSTER_NAME: 'eks-cluster-01'
-      AWS_RDS_NAME: 'rds-volunteer-db-01'
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
