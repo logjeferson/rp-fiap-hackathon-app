@@ -16,13 +16,13 @@ load_dotenv()
 
 app = Flask(__name__)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    log.critical("Erro: DATABASE_URL não definida.")
+AWS_RDS_URL = os.getenv("AWS_RDS_URL")
+if not AWS_RDS_URL:
+    log.critical("Erro: AWS_RDS_URL não definida.")
     sys.exit(1)
 
 try:
-    pool = SimpleConnectionPool(1, 10, dsn=DATABASE_URL)
+    pool = SimpleConnectionPool(1, 10, dsn=AWS_RDS_URL)
     log.info("Pool de conexões com o PostgreSQL (ngo-service) inicializado.")
 except Exception as e:
     log.critical(f"Erro ao conectar ao PostgreSQL: {e}")

@@ -14,9 +14,11 @@ import (
 	"github.com/aws/aws-sdk-go/service/sqs"
 	_ "github.com/jackc/pgx/v4/stdlib"
 	"github.com/joho/godotenv"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -26,14 +28,23 @@ func initTracer(ctx context.Context) func(context.Context) error {
 		return func(context.Context) error { return nil }
 	}
 
-	// Lê automaticamente OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME e OTEL_EXPORTER_OTLP_INSECURE
 	exporter, err := otlptracegrpc.New(ctx)
 	if err != nil {
 		log.Fatalf("falha ao criar exporter OTel: %v", err)
 	}
 
+	res, err := resource.New(ctx,
+		resource.WithFromEnv(),
+		resource.WithTelemetrySDK(),
+		resource.WithHost(),
+	)
+	if err != nil {
+		log.Fatalf("falha ao criar resource OTel: %v", err)
+	}
+
 	tp := trace.NewTracerProvider(
 		trace.WithBatcher(exporter),
+		trace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
@@ -77,9 +88,9 @@ func main() {
 		port = "8082"
 	}
 
-	dbURL := os.Getenv("DATABASE_URL")
+	dbURL := os.Getenv("AWS_RDS_URL")
 	if dbURL == "" {
-		log.Fatal("DATABASE_URL é obrigatória")
+		log.Fatal("AWS_RDS_URL é obrigatória")
 	}
 
 	db, err := sql.Open("pgx", dbURL)
@@ -108,7 +119,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           otelhttp.NewHandler(mux, "donation-http"),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
