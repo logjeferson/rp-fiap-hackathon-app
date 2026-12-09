@@ -51,7 +51,7 @@ spec:
                 key: AWS_RDS_URL
       containers:
         - name: donation-container
-          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-donation-service-01:v1.0.9775d1b5cfc521077dd4de8139427fb0bded5613
+          image: 162521700965.dkr.ecr.us-east-1.amazonaws.com/ecr-donation-service-01:v1.0.526c9de915a03071dcb518b0a27a2e63578972f4
           ports:
             - containerPort: 8082
           resources:
